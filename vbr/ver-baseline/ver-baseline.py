@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vbr-baseline: export, approve and compare security-relevant Veeam B&R settings via REST API."""
+"""vbr-baseline: export, approve and compare security-relevant Veeam Backup & Replication settings via REST API."""
 
 import argparse
 import csv
@@ -521,11 +521,11 @@ def list_snapshots(snapshot_dir):
     return sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
 
 
-def pick_snapshot(snapshot_dir, choose_from_list, approved_hashes):
+def pick_snapshot(snapshot_dir, approved_hashes):
     files = list_snapshots(snapshot_dir)
     if not files:
         die(f"No snapshot found in {snapshot_dir}. Run 'export' first.")
-    if not choose_from_list:
+    if not sys.stdin.isatty():
         return files[0]
     shown = files[:10]
     print(f"{'Nr':>3}  {'Created':<24}{'Server':<24}{'Skipped':>7}  {'Approved':<9}File")
@@ -559,13 +559,13 @@ def ask_reason(reason):
     return reason.strip()
 
 
-def approve(snapshot_path, baseline_dir, approvers, reason, keep_last, allow_single, snapshot_dir, choose_from_list):
+def approve(snapshot_path, baseline_dir, approvers, reason, keep_last, allow_single, snapshot_dir):
     baseline_dir = Path(baseline_dir)
     baseline_dir.mkdir(parents=True, exist_ok=True)
     chain = approval_chain(baseline_dir)
 
     snapshot_path = Path(snapshot_path) if snapshot_path else pick_snapshot(
-        snapshot_dir, choose_from_list, {c["record"]["SnapshotSha256"] for c in chain})
+        snapshot_dir, {c["record"]["SnapshotSha256"] for c in chain})
     verify_hash_file(snapshot_path)
     snap_digest = sha256_file(snapshot_path)
     for c in chain:
@@ -707,8 +707,7 @@ def main():
     s.add_argument("--run-analyzer", action="store_true", help="run Security & Compliance Analyzer first")
 
     s = sub.add_parser("approve", help="approve a snapshot as new baseline")
-    s.add_argument("snapshot", nargs="?", help="snapshot file (default: newest in VBR_SNAPSHOT_DIR)")
-    s.add_argument("--choose", action="store_true", help="list the snapshots and choose one")
+    s.add_argument("snapshot", nargs="?", help="snapshot file (default: choose from VBR_SNAPSHOT_DIR)")
     s.add_argument("--baseline-dir")
     s.add_argument("--approver", action="append", help="name of an approver (twice); asked if missing")
     s.add_argument("--reason", help="reason, e.g. change ticket; asked if missing")
@@ -740,7 +739,7 @@ def main():
         export_snapshot(cfg, args.out, args.run_analyzer)
     elif args.cmd == "approve":
         approve(args.snapshot, baseline_dir, args.approver, args.reason, args.keep_last or cfg.keep_last,
-                args.allow_single_approver, args.out or cfg.snapshot_dir, args.choose)
+                args.allow_single_approver, args.out or cfg.snapshot_dir)
     elif args.cmd == "check":
         sys.exit(check(cfg, baseline_dir, args.snapshot, args.expected_sha256, args.csv, args.out, args.run_analyzer))
     elif args.cmd == "verify":
