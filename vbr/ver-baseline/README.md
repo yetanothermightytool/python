@@ -14,7 +14,7 @@ Public reports show that this is real:
 - **Palo Alto Unit 42, November 2026:** More than 10 campaigns between July and September 2026 used autonomous agents. Attacks that used to take days or weeks took hours. In one case, the agent tried stolen passwords against related companies on the same network.
 - **ReliaQuest, 2026:** A toolkit called Gryxa keeps watching a host after defenders remove the visible implant, so the attacker sees the cleanup. Partial containment triggers countermeasures.
 
-### The problem: the second round
+### The problem: The second round
 
 An agent does not forget. After the first round, it knows the infrastructure, the configuration and the credentials. If the cleanup is not complete, it comes back quickly. This time it does not need trial and error, so detection that looks for failed logins and denied actions sees very little.
 
@@ -79,14 +79,15 @@ Veeam does not allow MFA for API logins, so MFA must be disabled for this accoun
 
 The script accepts the self-signed certificate of the Veeam server without any setup. This is meant for test environments. For production, set `VBR_CERT_SHA256` in `.env` to the SHA256 fingerprint of the server certificate. The script then connects only if the server presents exactly this certificate.
 
+The script connects directly to the backup server and ignores proxy settings from the environment.
 
 ### Permissions
 
 Use an account with the **Backup Administrator** role. Several important categories can only be read by this role: users and groups, MFA settings and configuration backup settings.
 
-Because the account has full rights and no MFA, protect it well: Use a dedicated account with a long password, allow access to the REST API port (9419 or 443) only from the machine that runs the script, and watch the logins of this account in your SIEM.
+Because the account has full rights and no MFA, protect it well: use a dedicated account with a long password, allow access to the REST API port (9419) only from the machine that runs the script, and watch the logins of this account in your SIEM.
 
-If a category cannot be read, the script skips it, lists it under `SkippedCategories` and prints a warning with HTTP 403. If no category can be read at all, no snapshot is written.
+If no category can be read at all, no snapshot is written.
 
 ## How it works
 
@@ -112,7 +113,7 @@ The snapshot is a JSON file in `VBR_SNAPSHOT_DIR`. A `.sha256` file with its has
 ./vbr-baseline.py approve
 ```
 
-Without arguments, the script takes the newest snapshot from `VBR_SNAPSHOT_DIR`. To choose another one, use `--choose`. The script then lists the snapshots (newest first) and marks the ones that are already approved. You can also give a file directly: `approve snapshots/snapshot-....json`.
+The script lists the snapshots in `VBR_SNAPSHOT_DIR` (newest first) and marks the ones that are already approved. Press Enter to take the newest one, or type a number. You can also give a file directly: `approve snapshots/snapshot-....json`. Without a terminal, the newest snapshot is used.
 
 The script shows all differences to the last approved baseline. For the first baseline, every item is shown as `Added`, so review the full list carefully. You confirm by typing `APPROVE`. The script then asks for two different approvers and a reason. For a scheduled or scripted run, give them as options: `--approver "Anna Example" --approver "Ben Sample" --reason "CHG-4711"`.
 
@@ -121,6 +122,11 @@ A snapshot that is already approved cannot be approved again.
 Example output (a new job and a second proxy were added since the last baseline):
 
 ```
+ Nr  Created                 Server                  Skipped  Approved File
+  1  2026-12-09 12:54:36 UTC vbr01.company.local           0           snapshot-vbr01.company.local-20261209-125436.json
+  2  2026-12-09 12:54:26 UTC vbr01.company.local           0  yes      snapshot-vbr01.company.local-20261209-125426.json
+
+Snapshot to approve [1-2, Enter = 1]:
 Snapshot: snapshots/snapshot-vbr01.company.local-20261209-125436.json (created 2026-12-09 12:54:36 UTC)
 
 Changes since approved baseline approval-20261209-125434.json:
@@ -128,25 +134,16 @@ Severity  Category  Change  Item                   Property  Baseline  Current
 --------  --------  ------  ---------------------  --------  --------  --------------------------------------
 High      Jobs      Added   Exchange                                   id=j4; isDisabled=false; name=Excha...
 Medium    Proxies   Added   proxy02.company.local                      description=VMware proxy; id=p2; na...
+
 High          1 difference(s)
 Medium        1 difference(s)
+
 Type APPROVE to confirm that every change above is known and legitimate: APPROVE
 Approver 1: Anna Example
 Approver 2: Ben Sample
 Reason (e.g. change ticket): CHG-4711 new Exchange job and second proxy
 Approved: baselines/approval-20261209-125437.json
 Record this hash outside the Veeam environment (e.g. change ticket): b532f15670ee4d8c6db3fd3725a980c19f4bc235e932fbc98059befb6ad6f457
-```
-
-Example output of `--choose`:
-
-```
- Nr  Created                 Server                  Skipped  Approved File
-  1  2026-12-09 12:54:46 UTC vbr01.company.local           0           snapshot-vbr01.company.local-20261209-125446.json
-  2  2026-12-09 12:54:36 UTC vbr01.company.local           0  yes      snapshot-vbr01.company.local-20261209-125436.json
-  3  2026-12-09 12:54:26 UTC vbr01.company.local           0  yes      snapshot-vbr01.company.local-20261209-125426.json
-
-Snapshot to approve [1-3, Enter = 1]:
 ```
 
 The script then writes these files into the baseline folder:
@@ -236,3 +233,6 @@ Latest approval SHA256: b532f15670ee4d8c6db3fd3725a980c19f4bc235e932fbc98059befb
 - On immutable storage, old baselines can be deleted only after the lock period expires. Until then, the script shows a warning and keeps the files.
 - The REST API does not show when a credential password was changed. A password change by the attacker is therefore not visible.
 - If the environment was already compromised when the first baseline was created, the baseline is wrong. The full review of the first baseline is the only protection against this.
+
+## Note
+- Tested on VBR 13.2 running on Windows. 
